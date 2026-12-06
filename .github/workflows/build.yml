@@ -27,9 +27,10 @@ jobs:
         run: |
           gradle assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk donut4u-hearing.apk
+          cp codes/build/outputs/apk/debug/codes-debug.apk donut4u-codes.apk
 
       - name: Publish the APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "app-${{ github.run_id }}" donut4u-hearing.apk --title "donut4u Hearing (build ${{ github.run_number }})" --notes "Download donut4u-hearing.apk and install it on your Android phone."
+          gh release create "app-${{ github.run_id }}" donut4u-hearing.apk donut4u-codes.apk --title "donut4u Hearing (build ${{ github.run_number }})" --notes "Download donut4u-hearing.apk and install it on your Android phone."
