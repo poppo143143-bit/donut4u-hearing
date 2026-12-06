@@ -23,12 +23,26 @@ final class Maker {
         return d.matches(ALPHABET_OK) ? d : null;
     }
 
-    static String make(PrivateKey key, String device) throws Exception {
+    private static String sign(PrivateKey key, String message) throws Exception {
         Signature s = Signature.getInstance("SHA256withECDSA");
         s.initSign(key);
-        s.update(("donut4u-hearing|" + device).getBytes(StandardCharsets.UTF_8));
-        String code = Base64.getUrlEncoder().withoutPadding().encodeToString(fromDer(s.sign()));
+        s.update(message.getBytes(StandardCharsets.UTF_8));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(fromDer(s.sign()));
+    }
+
+    /** A paid code. */
+    static String make(PrivateKey key, String device) throws Exception {
+        String code = sign(key, "donut4u-hearing|" + device);
         if (!Crypto.verify(code, device)) throw new IllegalStateException("wrong key");
+        return code;
+    }
+
+    /** A free trial code that works until the end of the given day, like 20261213. */
+    static String makeTrial(PrivateKey key, String device, String expiry) throws Exception {
+        String code = "T" + expiry + "." + sign(key, "donut4u-hearing|" + device + "|trial|" + expiry);
+        if (!expiry.equals(Crypto.trialExpiry(code, device))) {
+            throw new IllegalStateException("wrong key");
+        }
         return code;
     }
 

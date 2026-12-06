@@ -252,12 +252,18 @@ public class MainActivity extends Activity {
             });
             col.addView(back);
         }
-        text(col, expired ? t("Your free trial is finished", "Tapos na ang libreng trial")
-                : t("Buy the app", "Bilhin ang app"), 22);
+        text(col, !expired ? t("Buy the app", "Bilhin ang app")
+                : License.hadTrial(this) ? t("Your free trial is finished", "Tapos na ang libreng trial")
+                : t("Free 7-day trial, or buy", "Libreng 7-araw na trial, o bumili"), 22);
         text(col, t("One payment of PHP " + License.PRICE + ". No monthly fee. Works without internet.",
                 "Isang bayad lang na PHP " + License.PRICE + ". Walang buwanang bayad. "
                         + "Gumagana kahit walang internet."), 17);
 
+        TextView tryFirst = text(col, t("Want to try first? Do step 2 only. Send us your Device ID "
+                        + "and we will send you a free 7-day trial code.",
+                "Gustong subukan muna? Hakbang 2 lang. Ipadala sa amin ang Device ID at "
+                        + "padadalhan ka namin ng libreng 7-araw na trial code."), 17);
+        tryFirst.setTextColor(Color.rgb(230, 81, 0));
         text(col, t("1. Pay with GCash", "1. Magbayad sa GCash"), 20);
         text(col, t("Take a screenshot of this screen. In GCash tap Pay QR, then Upload QR, "
                         + "and choose the screenshot. Amount: PHP " + License.PRICE,
@@ -272,8 +278,8 @@ public class MainActivity extends Activity {
         text(col, "GCash: RO****O C.", 16);
 
         text(col, t("2. Send us your Device ID", "2. Ipadala sa amin ang Device ID"), 20);
-        text(col, t("Message us on Facebook with your payment screenshot and this Device ID:",
-                "I-message kami sa Facebook ang screenshot ng bayad at ang Device ID na ito:"), 16);
+        text(col, t("Message us on Facebook with this Device ID (and your payment screenshot if you paid):",
+                "I-message kami sa Facebook ang Device ID na ito (at ang screenshot ng bayad kung nagbayad):"), 16);
         TextView id = text(col, License.shown(this), 30);
         id.setTextColor(Color.rgb(21, 101, 192));
         Button copy = new Button(this);
@@ -297,7 +303,7 @@ public class MainActivity extends Activity {
         });
         col.addView(fb);
 
-        text(col, t("3. Paste the activation code", "3. I-paste ang activation code"), 20);
+        text(col, t("3. Paste the code (trial or paid)", "3. I-paste ang code (trial o bayad)"), 20);
         text(col, t("We will send you the code. Copy it and paste it here. Do not type it.",
                 "Ipapadala namin ang code. I-copy at i-paste dito. Huwag i-type."), 16);
         EditText code = new EditText(this);
@@ -311,11 +317,17 @@ public class MainActivity extends Activity {
         activate.setAllCaps(false);
         activate.setText(t("Activate", "I-activate"));
         activate.setOnClickListener(v -> {
-            if (License.activate(this, code.getText().toString())) {
+            int result = License.activate(this, code.getText().toString());
+            if (result == License.PAID || result == License.TRIAL) {
                 showBuy = false;
-                Toast.makeText(this, t("Activated. Thank you!", "Na-activate na. Salamat!"),
+                Toast.makeText(this, result == License.PAID
+                                ? t("Activated. Thank you!", "Na-activate na. Salamat!")
+                                : t("Free trial started. Enjoy!", "Nagsimula na ang libreng trial."),
                         Toast.LENGTH_LONG).show();
                 build();
+            } else if (result == License.ENDED) {
+                status.setText(t("This trial code has ended. Please buy the app.",
+                        "Tapos na ang trial code na ito. Pakibili ang app."));
             } else {
                 status.setText(t("This code does not match this phone. Check the code and "
                                 + "Device ID.", "Hindi tugma ang code sa phone na ito. "

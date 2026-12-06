@@ -4,11 +4,15 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.provider.Settings;
 
-/** Free trial, then one payment and an activation code. */
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+
+/** A free trial and full use both need a code made for this phone. */
 final class License {
     static final int PRICE = 149;
-    static final int TRIAL_DAYS = 7;
     static final String FB_URL = "https://www.facebook.com/share/1FSpREHKfT/";
+    static final int INVALID = 0, PAID = 1, TRIAL = 2, ENDED = 3;
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("license", Context.MODE_PRIVATE);
@@ -24,7 +28,7 @@ final class License {
         return d.substring(0, 4) + "-" + d.substring(4);
     }
 
-    /** The clock cannot go backwards, so changing the phone date does not extend the trial. */
+    /** The clock cannot go backwards, so changing the phone date does not extend a trial. */
     private static long now(SharedPreferences p) {
         long now = System.currentTimeMillis();
         long seen = p.getLong("seen", 0);
@@ -33,15 +37,10 @@ final class License {
         return now;
     }
 
-    static int trialDays(Context c) {
-        SharedPreferences p = prefs(c);
-        long now = now(p);
-        long start = p.getLong("t0", 0);
-        if (start == 0) {
-            start = now;
-            p.edit().putLong("t0", start).apply();
-        }
-        long left = TRIAL_DAYS * 86400000L - (now - start);
+    private static int daysLeft(SharedPreferences p, String expiry) {
+        long end = LocalDate.parse(expiry, DateTimeFormatter.BASIC_ISO_DATE).plusDays(1)
+                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long left = end - now(p);
         return left <= 0 ? 0 : (int) Math.ceil(left / 86400000.0);
     }
 
@@ -50,10 +49,30 @@ final class License {
         return !code.isEmpty() && Crypto.verify(code, deviceId(c));
     }
 
-    static boolean activate(Context c, String code) {
+    /** Days left of a trial, or 0 when there is no trial or it has ended. */
+    static int trialDays(Context c) {
+        SharedPreferences p = prefs(c);
+        String expiry = Crypto.trialExpiry(p.getString("trial", ""), deviceId(c));
+        return expiry == null ? 0 : daysLeft(p, expiry);
+    }
+
+    static boolean hadTrial(Context c) {
+        return !prefs(c).getString("trial", "").isEmpty();
+    }
+
+    static int activate(Context c, String code) {
         code = code.replaceAll("\\s+", "");
-        if (!Crypto.verify(code, deviceId(c))) return false;
-        prefs(c).edit().putString("code", code).apply();
-        return true;
+        String device = deviceId(c);
+        SharedPreferences p = prefs(c);
+        if (Crypto.verify(code, device)) {
+            p.edit().putString("code", code).apply();
+            return PAID;
+        }
+        String expiry = Crypto.trialExpiry(code, device);
+        if (expiry != null) {
+            p.edit().putString("trial", code).apply();
+            return daysLeft(p, expiry) > 0 ? TRIAL : ENDED;
+        }
+        return INVALID;
     }
 }

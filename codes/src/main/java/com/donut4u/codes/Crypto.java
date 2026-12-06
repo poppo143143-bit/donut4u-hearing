@@ -28,8 +28,22 @@ final class Crypto {
     }
 
     static boolean verify(String code, String device) {
+        return verifyMessage(code.replaceAll("\\s+", ""), "donut4u-hearing|" + device);
+    }
+
+    /** A trial code looks like T20261213.signature. Returns its last day, or null. */
+    static String trialExpiry(String code, String device) {
+        code = code.replaceAll("\\s+", "");
+        if (!code.startsWith("T") || code.indexOf('.') != 9) return null;
+        String expiry = code.substring(1, 9);
+        if (!expiry.matches("\\d{8}")) return null;
+        return verifyMessage(code.substring(10), "donut4u-hearing|" + device + "|trial|" + expiry)
+                ? expiry : null;
+    }
+
+    static boolean verifyMessage(String signature, String message) {
         try {
-            byte[] sig = Base64.getUrlDecoder().decode(code.replaceAll("\\s+", ""));
+            byte[] sig = Base64.getUrlDecoder().decode(signature);
             if (sig.length != 64) return false;
             byte[] header = new byte[HEADER_HEX.length() / 2];
             for (int i = 0; i < header.length; i++) {
@@ -43,7 +57,7 @@ final class Crypto {
                     .generatePublic(new X509EncodedKeySpec(spki));
             Signature s = Signature.getInstance("SHA256withECDSA");
             s.initVerify(key);
-            s.update(("donut4u-hearing|" + device).getBytes(StandardCharsets.UTF_8));
+            s.update(message.getBytes(StandardCharsets.UTF_8));
             return s.verify(toDer(sig));
         } catch (Exception e) {
             return false;

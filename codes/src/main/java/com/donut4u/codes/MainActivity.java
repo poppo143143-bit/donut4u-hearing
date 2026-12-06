@@ -19,12 +19,13 @@ import android.widget.Toast;
 
 import java.security.PrivateKey;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
-    private String lastCode = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -122,26 +123,8 @@ public class MainActivity extends Activity {
         TextView status = text(col, "", 17);
         status.setTextColor(Color.rgb(183, 28, 28));
 
-        button(col, "Make code", () -> {
-            String d = Maker.cleanDevice(device.getText().toString());
-            if (d == null) {
-                status.setText("The Device ID has 8 letters and numbers, like K7Q2-M9XP. "
-                        + "There is no O, I, 0 or 1.");
-                return;
-            }
-            try {
-                String code = Maker.make(Maker.parse(prefs.getString("key", "")), d);
-                String line = new SimpleDateFormat("MMM d HH:mm", Locale.US).format(new Date())
-                        + "  " + d.substring(0, 4) + "-" + d.substring(4) + "  "
-                        + name.getText().toString().trim().replace("\n", " ");
-                String old = prefs.getString("history", "");
-                prefs.edit().putString("history", old.isEmpty() ? line : old + "\n" + line).apply();
-                lastCode = code;
-                showCode(d, code);
-            } catch (Exception e) {
-                status.setText("Could not make the code. Check the secret key.");
-            }
-        });
+        button(col, "Make 7-day FREE TRIAL code", () -> issue(device, name, status, true));
+        button(col, "Make PAID code (after payment)", () -> issue(device, name, status, false));
 
         text(col, "Latest codes", 18);
         for (int i = history.length - 1; i >= 0 && i >= history.length - 30; i--) {
@@ -157,19 +140,56 @@ public class MainActivity extends Activity {
                 }).show());
     }
 
-    private void showCode(String device, String code) {
+    private void issue(EditText device, EditText name, TextView status, boolean trial) {
+        String d = Maker.cleanDevice(device.getText().toString());
+        if (d == null) {
+            status.setText("The Device ID has 8 letters and numbers, like K7Q2-M9XP. "
+                    + "There is no O, I, 0 or 1.");
+            return;
+        }
+        try {
+            PrivateKey key = Maker.parse(prefs.getString("key", ""));
+            String expiry = null;
+            String code;
+            if (trial) {
+                expiry = LocalDate.now().plusDays(7).format(DateTimeFormatter.BASIC_ISO_DATE);
+                code = Maker.makeTrial(key, d, expiry);
+            } else {
+                code = Maker.make(key, d);
+            }
+            String line = new SimpleDateFormat("MMM d HH:mm", Locale.US).format(new Date())
+                    + "  " + (trial ? "TRIAL" : "PAID") + "  " + d.substring(0, 4) + "-"
+                    + d.substring(4) + "  " + name.getText().toString().trim().replace("\n", " ");
+            String old = prefs.getString("history", "");
+            prefs.edit().putString("history", old.isEmpty() ? line : old + "\n" + line).apply();
+            showCode(d, code, expiry);
+        } catch (Exception e) {
+            status.setText("Could not make the code. Check the secret key.");
+        }
+    }
+
+    private void showCode(String device, String code, String expiry) {
         LinearLayout col = screen();
-        text(col, "Code for " + device.substring(0, 4) + "-" + device.substring(4), 18);
+        text(col, (expiry == null ? "PAID code for " : "FREE TRIAL code for ")
+                + device.substring(0, 4) + "-" + device.substring(4), 18);
         TextView c = text(col, code, 16);
         c.setTextIsSelectable(true);
         c.setTextColor(Color.rgb(27, 94, 32));
+        String until = expiry == null ? "" : expiry.substring(0, 4) + "-" + expiry.substring(4, 6)
+                + "-" + expiry.substring(6);
         text(col, "Send this code to the customer. It works only on the phone with this "
-                + "Device ID.", 15);
+                + "Device ID." + (expiry == null ? "" : " The trial ends on " + until + "."), 15);
         button(col, "Copy code only", () -> copy("Code", code));
-        String message = "Salamat sa pagbili ng donut4u Hearing! Ito ang activation code mo:\n\n"
-                + code + "\n\nBuksan ang app > Bilhin / I-activate > i-paste ang code > "
-                + "I-activate.\n\nThank you for buying donut4u Hearing! Your activation code is "
-                + "above. Open the app > Buy / Activate > paste the code > Activate.";
+        String message = expiry == null
+                ? "Salamat sa pagbili ng donut4u Hearing! Ito ang activation code mo:\n\n" + code
+                + "\n\nBuksan ang app > i-paste ang code > I-activate.\n\nThank you for buying "
+                + "donut4u Hearing! Your activation code is above. Open the app > paste the code "
+                + "> Activate."
+                : "Salamat sa pagsubok ng donut4u Hearing! Ito ang libreng 7-araw na trial code "
+                + "mo (hanggang " + until + "):\n\n" + code + "\n\nBuksan ang app > i-paste ang "
+                + "code > I-activate.\n\nThank you for trying donut4u Hearing! Your free 7-day "
+                + "trial code is above (valid until " + until + "). Open the app > paste the code "
+                + "> Activate.";
         button(col, "Copy message for the customer", () -> copy("Message", message));
         button(col, "Done", () -> main(""));
     }
