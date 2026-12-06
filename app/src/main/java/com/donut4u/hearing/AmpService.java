@@ -251,8 +251,8 @@ public class AmpService extends Service {
                 for (int i = 0; i < n; i++) {
                     float x = buffer[i] / 32768f;
                     // Follow the steady background noise and turn it down between voices.
-                    float a = Math.abs(x);
-                    env += (a > env ? 0.05f : 0.002f) * (a - env);
+                    float mag = Math.abs(x);
+                    env += (mag > env ? 0.05f : 0.002f) * (mag - env);
                     floor += (env < floor ? 0.001f : 0.000002f) * (env - floor);
                     if (floor < 0.0005f) floor = 0.0005f;
                     float target = env < floor * threshold ? quiet : 1f;
