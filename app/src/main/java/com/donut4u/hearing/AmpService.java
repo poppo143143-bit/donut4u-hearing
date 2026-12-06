@@ -256,11 +256,12 @@ public class AmpService extends Service {
                 int c = clarity;
                 if (c != lastClarity) {
                     lastClarity = c;
-                    highPass.highPass(100f + c * 5f);    // cuts low rumble, 100 to 600 Hz
+                    highPass.highPass(100f + c * 2.5f);  // cuts low rumble, 100 to 350 Hz
                     presence.peaking(1800f, c * 0.14f);  // lifts speech, up to +14 dB
                     presence2.peaking(3500f, c * 0.14f); // lifts consonants, up to +14 dB
                 }
-                float gain = (float) Math.pow(10, volume / 100.0 * 1.1); // 1x to about 12x
+                float gain = (float) Math.pow(10, volume / 100.0 * 1.3)  // 1x to about 20x
+                        * (1f + c / 100f * 1.5f);                    // makes up for the voice boost
                 float cut = noise / 100f;
                 float threshold = 1f + cut * 5f;
                 float quiet = 1f - 0.85f * cut;
