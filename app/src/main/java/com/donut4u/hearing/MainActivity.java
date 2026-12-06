@@ -94,6 +94,14 @@ public class MainActivity extends Activity {
         meter.setMax(100);
         col.addView(meter, new LinearLayout.LayoutParams(-1, dp(24)));
 
+        text(col, t("Quick settings (starting points)", "Mabilisang setting (panimulang gamit)"), 18);
+        LinearLayout presets = new LinearLayout(this);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        preset(presets, t("Mild", "Bahagya"), 25, 50, 40);
+        preset(presets, t("Medium", "Katamtaman"), 40, 65, 50);
+        preset(presets, t("Strong", "Malakas"), 55, 80, 55);
+        col.addView(presets, new LinearLayout.LayoutParams(-1, -2));
+
         slider(col, t("Volume", "Lakas"), AmpService.volume, v -> {
             AmpService.volume = v;
             prefs.edit().putInt("volume", v).apply();
@@ -142,6 +150,22 @@ public class MainActivity extends Activity {
 
         shown = AmpService.running;
         updateButton();
+    }
+
+    /** A button that sets all three sliders at once. */
+    private void preset(LinearLayout row, String label, int vol, int clar, int noise) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> {
+            AmpService.volume = vol;
+            AmpService.clarity = clar;
+            AmpService.noise = noise;
+            prefs.edit().putInt("volume", vol).putInt("clarity", clar)
+                    .putInt("noise", noise).apply();
+            build();
+        });
+        row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     private String timerLabel() {
