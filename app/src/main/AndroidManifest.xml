@@ -11,7 +11,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="donut4u Hearing"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
 

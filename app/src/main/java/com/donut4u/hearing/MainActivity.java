@@ -2,7 +2,12 @@ package com.donut4u.hearing;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -12,6 +17,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -28,19 +36,24 @@ public class MainActivity extends Activity {
     private ProgressBar meter;
     private TextView status;
     private boolean shown;
+    private boolean licensed;
+    private int trialDays;
+    private boolean showBuy;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            boolean on = AmpService.running;
-            if (on != shown) {
-                shown = on;
-                updateButton();
-            }
-            meter.setProgress(on ? AmpService.level : 0);
-            if (!on && !AmpService.problem.isEmpty()) {
-                status.setText(problemText(AmpService.problem));
+            if (meter != null) {
+                boolean on = AmpService.running;
+                if (on != shown) {
+                    shown = on;
+                    updateButton();
+                }
+                meter.setProgress(on ? AmpService.level : 0);
+                if (!on && !AmpService.problem.isEmpty()) {
+                    status.setText(problemText(AmpService.problem));
+                }
             }
             handler.postDelayed(this, 100);
         }
@@ -67,6 +80,12 @@ public class MainActivity extends Activity {
     }
 
     private void build() {
+        licensed = License.licensed(this);
+        trialDays = License.trialDays(this);
+        if (!licensed && (trialDays <= 0 || showBuy)) {
+            buildLock(trialDays <= 0);
+            return;
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
         LinearLayout col = new LinearLayout(this);
@@ -79,6 +98,26 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.rgb(21, 101, 192));
         text(col, t("Put on your earbuds. The phone listens and sends the sound to them.",
                 "Isuot ang earbuds. Makikinig ang phone at ipapasa ang tunog sa earbuds."), 18);
+
+        if (!licensed) {
+            TextView trial = text(col, t("Free trial: " + trialDays + " day(s) left",
+                    "Libreng trial: " + trialDays + " araw na lang"), 16);
+            trial.setTextColor(Color.rgb(230, 81, 0));
+            Button buy = new Button(this);
+            buy.setAllCaps(false);
+            buy.setText(t("Buy / Activate", "Bilhin / I-activate"));
+            buy.setOnClickListener(v -> {
+                showBuy = true;
+                build();
+            });
+            col.addView(buy);
+        }
+
+        Button how = new Button(this);
+        how.setAllCaps(false);
+        how.setText(t("How to use", "Paano gamitin"));
+        how.setOnClickListener(v -> showHow());
+        col.addView(how);
 
         power = new Button(this);
         power.setTextSize(30);
@@ -168,6 +207,134 @@ public class MainActivity extends Activity {
         row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
+    private void showHow() {
+        new AlertDialog.Builder(this)
+                .setTitle(t("How to use", "Paano gamitin"))
+                .setMessage(t(
+                        "1. Connect your Bluetooth earbuds.\n"
+                                + "2. Press START and allow the microphone.\n"
+                                + "3. Put the phone close to the person talking, about 1 meter or less.\n"
+                                + "4. Tap Mild, Medium or Strong. Then raise Volume slowly.\n"
+                                + "5. Set the earbuds' own volume to about half.\n"
+                                + "6. Press STOP when you are done. The app does not know when earbuds "
+                                + "are taken out of your ears, so use STOP or the timer.",
+                        "1. Ikonekta ang Bluetooth earbuds.\n"
+                                + "2. Pindutin ang SIMULAN at payagan ang mikropono.\n"
+                                + "3. Ilapit ang phone sa taong nagsasalita, mga 1 metro o mas malapit.\n"
+                                + "4. Pumili ng Bahagya, Katamtaman o Malakas. Dahan-dahang itaas ang Lakas.\n"
+                                + "5. Ilagay ang lakas ng earbuds sa kalahati.\n"
+                                + "6. Pindutin ang TIGIL kapag tapos na. Hindi alam ng app kung tinanggal "
+                                + "ang earbuds, kaya gamitin ang TIGIL o ang timer."))
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void buildLock(boolean expired) {
+        meter = null;
+        power = null;
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(20), dp(20), dp(20));
+        scroll.addView(col);
+        setContentView(scroll);
+
+        TextView title = text(col, "donut4u Hearing", 26);
+        title.setTextColor(Color.rgb(21, 101, 192));
+        if (!expired) {
+            Button back = new Button(this);
+            back.setAllCaps(false);
+            back.setText(t("Back", "Bumalik"));
+            back.setOnClickListener(v -> {
+                showBuy = false;
+                build();
+            });
+            col.addView(back);
+        }
+        text(col, expired ? t("Your free trial is finished", "Tapos na ang libreng trial")
+                : t("Buy the app", "Bilhin ang app"), 22);
+        text(col, t("One payment of PHP " + License.PRICE + ". No monthly fee. Works without internet.",
+                "Isang bayad lang na PHP " + License.PRICE + ". Walang buwanang bayad. "
+                        + "Gumagana kahit walang internet."), 17);
+
+        text(col, t("1. Pay with GCash", "1. Magbayad sa GCash"), 20);
+        text(col, t("Take a screenshot of this screen. In GCash tap Pay QR, then Upload QR, "
+                        + "and choose the screenshot. Amount: PHP " + License.PRICE,
+                "Mag-screenshot ng screen na ito. Sa GCash, pindutin ang Pay QR, tapos "
+                        + "Upload QR, at piliin ang screenshot. Halaga: PHP " + License.PRICE), 16);
+        ImageView qr = new ImageView(this);
+        qr.setImageResource(R.drawable.gcash_qr);
+        qr.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(dp(260), dp(260));
+        qp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(qr, qp);
+        text(col, "GCash: RO****O C.", 16);
+
+        text(col, t("2. Send us your Device ID", "2. Ipadala sa amin ang Device ID"), 20);
+        text(col, t("Message us on Facebook with your payment screenshot and this Device ID:",
+                "I-message kami sa Facebook ang screenshot ng bayad at ang Device ID na ito:"), 16);
+        TextView id = text(col, License.shown(this), 30);
+        id.setTextColor(Color.rgb(21, 101, 192));
+        Button copy = new Button(this);
+        copy.setAllCaps(false);
+        copy.setText(t("Copy Device ID", "Kopyahin ang Device ID"));
+        copy.setOnClickListener(v -> {
+            ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(
+                    ClipData.newPlainText("Device ID", License.shown(this)));
+            Toast.makeText(this, t("Copied", "Nakopya"), Toast.LENGTH_SHORT).show();
+        });
+        col.addView(copy);
+        Button fb = new Button(this);
+        fb.setAllCaps(false);
+        fb.setText(t("Message us on Facebook", "Mag-message sa Facebook"));
+        fb.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(License.FB_URL)));
+            } catch (Exception e) {
+                Toast.makeText(this, License.FB_URL, Toast.LENGTH_LONG).show();
+            }
+        });
+        col.addView(fb);
+
+        text(col, t("3. Paste the activation code", "3. I-paste ang activation code"), 20);
+        text(col, t("We will send you the code. Copy it and paste it here. Do not type it.",
+                "Ipapadala namin ang code. I-copy at i-paste dito. Huwag i-type."), 16);
+        EditText code = new EditText(this);
+        code.setHint(t("Paste the code here", "I-paste dito ang code"));
+        code.setMinLines(3);
+        code.setGravity(Gravity.TOP);
+        col.addView(code);
+        status = text(col, "", 17);
+        status.setTextColor(Color.rgb(183, 28, 28));
+        Button activate = new Button(this);
+        activate.setAllCaps(false);
+        activate.setText(t("Activate", "I-activate"));
+        activate.setOnClickListener(v -> {
+            if (License.activate(this, code.getText().toString())) {
+                showBuy = false;
+                Toast.makeText(this, t("Activated. Thank you!", "Na-activate na. Salamat!"),
+                        Toast.LENGTH_LONG).show();
+                build();
+            } else {
+                status.setText(t("This code does not match this phone. Check the code and "
+                                + "Device ID.", "Hindi tugma ang code sa phone na ito. "
+                                + "Suriin ang code at Device ID."));
+            }
+        });
+        col.addView(activate);
+
+        Button language = new Button(this);
+        language.setText(t("Tagalog", "English"));
+        language.setAllCaps(false);
+        language.setOnClickListener(v -> {
+            tagalog = !tagalog;
+            prefs.edit().putBoolean("tagalog", tagalog).apply();
+            build();
+        });
+        col.addView(language);
+    }
+
     private String timerLabel() {
         int m = AmpService.stopMinutes;
         return t("Stop by itself after: ", "Titigil mag-isa pagkatapos ng: ")
@@ -230,6 +397,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggle() {
+        if (!licensed && trialDays <= 0) {
+            build();
+            return;
+        }
         if (AmpService.running) {
             startService(new Intent(this, AmpService.class).setAction(AmpService.ACTION_STOP));
             return;
