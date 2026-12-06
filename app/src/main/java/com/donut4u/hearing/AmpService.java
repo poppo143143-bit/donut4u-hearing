@@ -17,6 +17,8 @@ import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.media.audiofx.NoiseSuppressor;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -32,12 +34,46 @@ public class AmpService extends Service {
     static volatile int level = 0;      // 0 to 100, shown on the meter
     static volatile int volume = 30;    // 0 to 100
     static volatile int clarity = 30;   // 0 to 100
+    static volatile int noise = 50;     // 0 to 100, how much steady noise is lowered
     static volatile String problem = "";
 
     private volatile boolean stopFlag;
     private Thread worker;
     private AudioManager audio;
     private AudioDeviceCallback deviceCallback;
+    private MediaSession session;
+
+    /** A small filter used for the clearer voice setting. */
+    static final class Biquad {
+        float b0 = 1, b1, b2, a1, a2, z1, z2;
+
+        void highPass(float f) {
+            double w = 2 * Math.PI * f / RATE, cs = Math.cos(w);
+            double al = Math.sin(w) / (2 * 0.7071), a0 = 1 + al;
+            b0 = (float) ((1 + cs) / 2 / a0);
+            b1 = (float) (-(1 + cs) / a0);
+            b2 = b0;
+            a1 = (float) (-2 * cs / a0);
+            a2 = (float) ((1 - al) / a0);
+        }
+
+        void peaking(float f, float db) {
+            double A = Math.pow(10, db / 40), w = 2 * Math.PI * f / RATE, cs = Math.cos(w);
+            double al = Math.sin(w) / (2 * 0.9), a0 = 1 + al / A;
+            b0 = (float) ((1 + al * A) / a0);
+            b1 = (float) (-2 * cs / a0);
+            b2 = (float) ((1 - al * A) / a0);
+            a1 = b1;
+            a2 = (float) ((1 - al / A) / a0);
+        }
+
+        float process(float x) {
+            float y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+    }
 
     /** True when earbuds or a headset are connected, so the speaker will not squeal. */
     static boolean hasHeadphones(Context c) {
@@ -87,6 +123,25 @@ public class AmpService extends Service {
             }
         };
         audio.registerAudioDeviceCallback(deviceCallback, new Handler(Looper.getMainLooper()));
+        session = new MediaSession(this, "donut4u");
+        session.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPause() {
+                problem = "removed";
+                stopSelf();
+            }
+
+            @Override
+            public void onStop() {
+                problem = "removed";
+                stopSelf();
+            }
+        });
+        session.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_STOP
+                        | PlaybackState.ACTION_PLAY_PAUSE)
+                .setState(PlaybackState.STATE_PLAYING, 0, 1f).build());
+        session.setActive(true);
         problem = "";
         running = true;
         worker = new Thread(this::loop, "amp");
@@ -174,18 +229,35 @@ public class AmpService extends Service {
 
             short[] buffer = new short[CHUNK];
             short[] result = new short[CHUNK];
-            float low = 0f;
+            Biquad highPass = new Biquad();
+            Biquad presence = new Biquad();
+            int lastClarity = -1;
+            float env = 0f, floor = 0.002f, gate = 1f;
             while (!stopFlag) {
                 int n = rec.read(buffer, 0, CHUNK);
                 if (n < 0) throw new IllegalStateException("Microphone error " + n);
                 if (n == 0) continue;
+                int c = clarity;
+                if (c != lastClarity) {
+                    lastClarity = c;
+                    highPass.highPass(100f + c * 3f);   // cuts low rumble, 100 to 400 Hz
+                    presence.peaking(2500f, c * 0.18f); // lifts speech, up to +18 dB
+                }
                 float gain = (float) Math.pow(10, volume / 100.0 * 1.1); // 1x to about 12x
-                float boost = clarity / 100f * 2f;                       // more high sounds
+                float cut = noise / 100f;
+                float threshold = 1f + cut * 5f;
+                float quiet = 1f - 0.85f * cut;
                 int peak = 0;
                 for (int i = 0; i < n; i++) {
                     float x = buffer[i] / 32768f;
-                    low += 0.19f * (x - low);
-                    float y = (x + boost * (x - low)) * gain;
+                    // Follow the steady background noise and turn it down between voices.
+                    float a = Math.abs(x);
+                    env += (a > env ? 0.05f : 0.002f) * (a - env);
+                    floor += (env < floor ? 0.001f : 0.000002f) * (env - floor);
+                    if (floor < 0.0005f) floor = 0.0005f;
+                    float target = env < floor * threshold ? quiet : 1f;
+                    gate += (target - gate) * (target > gate ? 0.02f : 0.0005f);
+                    float y = presence.process(highPass.process(x)) * gate * gain;
                     // Soft limiter: loud sounds are squeezed so they cannot hurt the ears.
                     float o = (float) Math.tanh(y) * 0.9f;
                     result[i] = (short) (o * 32767f);
@@ -219,6 +291,10 @@ public class AmpService extends Service {
         level = 0;
         if (audio != null && deviceCallback != null) {
             audio.unregisterAudioDeviceCallback(deviceCallback);
+        }
+        if (session != null) {
+            session.setActive(false);
+            session.release();
         }
         super.onDestroy();
     }

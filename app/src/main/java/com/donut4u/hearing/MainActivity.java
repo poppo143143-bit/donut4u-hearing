@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
         tagalog = prefs.getBoolean("tagalog", false);
         AmpService.volume = prefs.getInt("volume", 30);
         AmpService.clarity = prefs.getInt("clarity", 30);
+        AmpService.noise = prefs.getInt("noise", 50);
         build();
     }
 
@@ -99,6 +100,11 @@ public class MainActivity extends Activity {
         slider(col, t("Clearer voice", "Mas malinaw na boses"), AmpService.clarity, v -> {
             AmpService.clarity = v;
             prefs.edit().putInt("clarity", v).apply();
+        });
+
+        slider(col, t("Less background noise", "Bawas ingay sa paligid"), AmpService.noise, v -> {
+            AmpService.noise = v;
+            prefs.edit().putInt("noise", v).apply();
         });
 
         status = text(col, "", 18);
@@ -166,6 +172,10 @@ public class MainActivity extends Activity {
         if (problem.equals("no_headphones")) {
             return t("Connect your earbuds first, then press START.",
                     "Ikonekta muna ang earbuds, saka pindutin ang SIMULAN.");
+        }
+        if (problem.equals("removed")) {
+            return t("Stopped because your earbuds sent a pause signal.",
+                    "Huminto dahil nag-pause ang earbuds.");
         }
         return t("Something went wrong with the microphone. Close other apps that use "
                 + "the microphone and try again.",
