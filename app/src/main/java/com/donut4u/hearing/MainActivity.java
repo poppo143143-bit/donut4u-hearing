@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
         AmpService.volume = prefs.getInt("volume", 30);
         AmpService.clarity = prefs.getInt("clarity", 30);
         AmpService.noise = prefs.getInt("noise", 50);
+        AmpService.stopMinutes = prefs.getInt("timer", 0);
         build();
     }
 
@@ -117,6 +118,18 @@ public class MainActivity extends Activity {
                         + "sa tainga. Ito ay pampalakas ng tunog. Hindi ito medikal na hearing aid."), 15);
         warning.setTextColor(Color.DKGRAY);
 
+        Button timer = new Button(this);
+        timer.setAllCaps(false);
+        timer.setText(timerLabel());
+        timer.setOnClickListener(v -> {
+            int next = AmpService.stopMinutes == 0 ? 15 : AmpService.stopMinutes == 15 ? 30
+                    : AmpService.stopMinutes == 30 ? 60 : 0;
+            AmpService.stopMinutes = next;
+            prefs.edit().putInt("timer", next).apply();
+            timer.setText(timerLabel());
+        });
+        col.addView(timer);
+
         Button language = new Button(this);
         language.setText(t("Tagalog", "English"));
         language.setAllCaps(false);
@@ -129,6 +142,12 @@ public class MainActivity extends Activity {
 
         shown = AmpService.running;
         updateButton();
+    }
+
+    private String timerLabel() {
+        int m = AmpService.stopMinutes;
+        return t("Stop by itself after: ", "Titigil mag-isa pagkatapos ng: ")
+                + (m == 0 ? t("never", "hindi") : m + " min");
     }
 
     private TextView text(LinearLayout parent, String s, int size) {
@@ -172,6 +191,9 @@ public class MainActivity extends Activity {
         if (problem.equals("no_headphones")) {
             return t("Connect your earbuds first, then press START.",
                     "Ikonekta muna ang earbuds, saka pindutin ang SIMULAN.");
+        }
+        if (problem.equals("timer")) {
+            return t("Stopped by the timer.", "Huminto dahil sa timer.");
         }
         if (problem.equals("removed")) {
             return t("Stopped because your earbuds sent a pause signal.",

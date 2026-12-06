@@ -36,12 +36,14 @@ public class AmpService extends Service {
     static volatile int clarity = 30;   // 0 to 100
     static volatile int noise = 50;     // 0 to 100, how much steady noise is lowered
     static volatile String problem = "";
+    static volatile int stopMinutes = 0; // 0 means never
 
     private volatile boolean stopFlag;
     private Thread worker;
     private AudioManager audio;
     private AudioDeviceCallback deviceCallback;
     private MediaSession session;
+    private android.media.AudioFocusRequest focus;
 
     /** A small filter used for the clearer voice setting. */
     static final class Biquad {
@@ -123,6 +125,13 @@ public class AmpService extends Service {
             }
         };
         audio.registerAudioDeviceCallback(deviceCallback, new Handler(Looper.getMainLooper()));
+        focus = new android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener(change -> { })
+                .build();
+        audio.requestAudioFocus(focus);
         session = new MediaSession(this, "donut4u");
         session.setCallback(new MediaSession.Callback() {
             @Override
@@ -231,17 +240,25 @@ public class AmpService extends Service {
             short[] result = new short[CHUNK];
             Biquad highPass = new Biquad();
             Biquad presence = new Biquad();
+            Biquad presence2 = new Biquad();
             int lastClarity = -1;
             float env = 0f, floor = 0.002f, gate = 1f;
+            long startedAt = System.currentTimeMillis();
             while (!stopFlag) {
+                if (stopMinutes > 0
+                        && System.currentTimeMillis() - startedAt > stopMinutes * 60000L) {
+                    problem = "timer";
+                    break;
+                }
                 int n = rec.read(buffer, 0, CHUNK);
                 if (n < 0) throw new IllegalStateException("Microphone error " + n);
                 if (n == 0) continue;
                 int c = clarity;
                 if (c != lastClarity) {
                     lastClarity = c;
-                    highPass.highPass(100f + c * 3f);   // cuts low rumble, 100 to 400 Hz
-                    presence.peaking(2500f, c * 0.18f); // lifts speech, up to +18 dB
+                    highPass.highPass(100f + c * 5f);    // cuts low rumble, 100 to 600 Hz
+                    presence.peaking(1800f, c * 0.14f);  // lifts speech, up to +14 dB
+                    presence2.peaking(3500f, c * 0.14f); // lifts consonants, up to +14 dB
                 }
                 float gain = (float) Math.pow(10, volume / 100.0 * 1.1); // 1x to about 12x
                 float cut = noise / 100f;
@@ -257,9 +274,11 @@ public class AmpService extends Service {
                     if (floor < 0.0005f) floor = 0.0005f;
                     float target = env < floor * threshold ? quiet : 1f;
                     gate += (target - gate) * (target > gate ? 0.02f : 0.0005f);
-                    float y = presence.process(highPass.process(x)) * gate * gain;
-                    // Soft limiter: loud sounds are squeezed so they cannot hurt the ears.
-                    float o = (float) Math.tanh(y) * 0.9f;
+                    float y = presence2.process(presence.process(highPass.process(x))) * gate * gain;
+                    // Soft limiter: only loud sounds are squeezed so they cannot hurt the ears.
+                    float ay = Math.abs(y);
+                    float o = ay <= 0.5f ? y : Math.signum(y)
+                            * (0.5f + 0.4f * (float) Math.tanh((ay - 0.5f) / 0.4f));
                     result[i] = (short) (o * 32767f);
                     int a = Math.abs((int) buffer[i]);
                     if (a > peak) peak = a;
@@ -292,6 +311,7 @@ public class AmpService extends Service {
         if (audio != null && deviceCallback != null) {
             audio.unregisterAudioDeviceCallback(deviceCallback);
         }
+        if (audio != null && focus != null) audio.abandonAudioFocusRequest(focus);
         if (session != null) {
             session.setActive(false);
             session.release();
