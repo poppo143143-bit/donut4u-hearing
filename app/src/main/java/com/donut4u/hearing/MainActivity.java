@@ -39,6 +39,8 @@ public class MainActivity extends Activity {
     private boolean licensed;
     private int trialDays;
     private boolean showBuy;
+    private boolean tried;
+    private boolean checking;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final Runnable tick = new Runnable() {
@@ -81,9 +83,23 @@ public class MainActivity extends Activity {
 
     private void build() {
         licensed = License.licensed(this);
-        trialDays = License.trialDays(this);
+        int auto = License.autoTrialDays(this);
+        int byCode = License.trialDays(this);
+        trialDays = Math.max(byCode, Math.max(auto, 0));
+        boolean unknown = auto < 0 && byCode <= 0;
+        if (!licensed && unknown && !tried) {
+            tried = true;
+            checking = true;
+            new Thread(() -> {
+                License.syncTrial(this);
+                runOnUiThread(() -> {
+                    checking = false;
+                    if (!isFinishing()) build();
+                });
+            }).start();
+        }
         if (!licensed && (trialDays <= 0 || showBuy)) {
-            buildLock(trialDays <= 0);
+            buildLock(trialDays <= 0, unknown);
             return;
         }
         ScrollView scroll = new ScrollView(this);
@@ -229,7 +245,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void buildLock(boolean expired) {
+    private void buildLock(boolean expired, boolean unknown) {
         meter = null;
         power = null;
         ScrollView scroll = new ScrollView(this);
@@ -253,16 +269,30 @@ public class MainActivity extends Activity {
             col.addView(back);
         }
         text(col, !expired ? t("Buy the app", "Bilhin ang app")
-                : License.hadTrial(this) ? t("Your free trial is finished", "Tapos na ang libreng trial")
-                : t("Free 7-day trial, or buy", "Libreng 7-araw na trial, o bumili"), 22);
+                : unknown ? (checking ? t("Starting your free 7-day trial...",
+                        "Sinisimulan ang libreng 7-araw na trial...")
+                        : t("Connect to the internet to start your free trial",
+                        "Kumonekta sa internet para masimulan ang libreng trial"))
+                : t("Your free trial is finished", "Tapos na ang libreng trial"), 22);
+        if (expired && unknown && !checking) {
+            Button retry = new Button(this);
+            retry.setAllCaps(false);
+            retry.setText(t("Try again", "Subukan ulit"));
+            retry.setOnClickListener(v -> {
+                tried = false;
+                build();
+            });
+            col.addView(retry);
+        }
         text(col, t("One payment of PHP " + License.PRICE + ". No monthly fee. Works without internet.",
                 "Isang bayad lang na PHP " + License.PRICE + ". Walang buwanang bayad. "
                         + "Gumagana kahit walang internet."), 17);
 
-        TextView tryFirst = text(col, t("Want to try first? Do step 2 only. Send us your Device ID "
-                        + "and we will send you a free 7-day trial code.",
-                "Gustong subukan muna? Hakbang 2 lang. Ipadala sa amin ang Device ID at "
-                        + "padadalhan ka namin ng libreng 7-araw na trial code."), 17);
+        TextView tryFirst = text(col, t("The free trial needs internet the first time. No internet? Do step 2 only. "
+                        + "Send us your Device ID and we will send you a free 7-day trial code.",
+                "Kailangan ng internet sa unang beses ng libreng trial. Walang internet? "
+                        + "Hakbang 2 lang. Ipadala sa amin ang Device ID at padadalhan ka namin "
+                        + "ng libreng 7-araw na trial code."), 17);
         tryFirst.setTextColor(Color.rgb(230, 81, 0));
         text(col, t("1. Pay with GCash", "1. Magbayad sa GCash"), 20);
         text(col, t("Take a screenshot of this screen. In GCash tap Pay QR, then Upload QR, "

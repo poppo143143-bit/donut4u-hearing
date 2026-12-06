@@ -4,6 +4,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.provider.Settings;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -11,6 +17,8 @@ import java.time.format.DateTimeFormatter;
 /** A free trial and full use both need a code made for this phone. */
 final class License {
     static final int PRICE = 149;
+    static final String DB = "https://donut4u-hearing-default-rtdb.asia-southeast1.firebasedatabase.app";
+    static final int TRIAL_DAYS = 7;
     static final String FB_URL = "https://www.facebook.com/share/1FSpREHKfT/";
     static final int INVALID = 0, PAID = 1, TRIAL = 2, ENDED = 3;
 
@@ -54,6 +62,73 @@ final class License {
         SharedPreferences p = prefs(c);
         String expiry = Crypto.trialExpiry(p.getString("trial", ""), deviceId(c));
         return expiry == null ? 0 : daysLeft(p, expiry);
+    }
+
+    /** Days left of the automatic trial, or -1 when the trial has not started yet. */
+    static int autoTrialDays(Context c) {
+        SharedPreferences p = prefs(c);
+        long start = p.getLong("t0", 0);
+        if (start == 0) return -1;
+        long left = TRIAL_DAYS * 86400000L - (now(p) - start);
+        return left <= 0 ? 0 : (int) Math.ceil(left / 86400000.0);
+    }
+
+    /**
+     * Starts the automatic trial, or finds out that this phone already used it, even after the
+     * app was removed and installed again. The start time is saved once online and cannot be
+     * written twice. Returns true when the start time is known.
+     */
+    static boolean syncTrial(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getLong("t0", 0) > 0) return true;
+        String url = DB + "/trials/" + deviceId(c) + ".json";
+        String current = http("GET", url, null);
+        if (current == null) return false;
+        if (current.trim().equals("null")) {
+            // The server writes its own clock, so changing the phone date does not help.
+            if (http("PUT", url, "{\".sv\":\"timestamp\"}") == null) {
+                http("PUT", url, String.valueOf(System.currentTimeMillis()));
+            }
+            current = http("GET", url, null);
+            if (current == null) return false;
+        }
+        try {
+            long start = Long.parseLong(current.trim());
+            if (start <= 0) return false;
+            p.edit().putLong("t0", start).apply();
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static String http(String method, String address, String body) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(address).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            conn.setRequestMethod(method);
+            if (body != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = conn.getOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            if (conn.getResponseCode() / 100 != 2) return null;
+            try (InputStream in = conn.getInputStream();
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[512];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                return out.toString("UTF-8");
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     static boolean hadTrial(Context c) {
